@@ -107,6 +107,7 @@ pub struct Face<BYTES = Rc<Vec<u8>>> {
 
 impl<BYTES: Clone> Clone for Face<BYTES> {
     fn clone(&self) -> Self {
+        let guard = crate::library::library_lock();
         let err = unsafe { ffi::FT_Reference_Library(self.library_raw) };
         if err != ffi::FT_Err_Ok {
             panic!("Failed to reference library");
@@ -115,6 +116,7 @@ impl<BYTES: Clone> Clone for Face<BYTES> {
         if err != ffi::FT_Err_Ok {
             panic!("Failed to reference face");
         }
+        drop(guard);
         Face {
             library_raw: self.library_raw,
             raw: self.raw,
@@ -130,7 +132,10 @@ impl<BYTES> Face<BYTES> {
         raw: ffi::FT_Face,
         bytes: Option<BYTES>,
     ) -> Self {
-        ffi::FT_Reference_Library(library_raw);
+        {
+            let _guard = crate::library::library_lock();
+            ffi::FT_Reference_Library(library_raw);
+        }
         Face {
             library_raw,
             raw,
@@ -476,6 +481,7 @@ impl<BYTES> fmt::Debug for Face<BYTES> {
 
 impl<BYTES> Drop for Face<BYTES> {
     fn drop(&mut self) {
+        let guard = crate::library::library_lock();
         let err = unsafe { ffi::FT_Done_Face(self.raw) };
         if err != ffi::FT_Err_Ok {
             panic!("Failed to drop face");
@@ -484,6 +490,7 @@ impl<BYTES> Drop for Face<BYTES> {
         if err != ffi::FT_Err_Ok {
             panic!("Failed to drop library")
         }
+        drop(guard);
         self.bytes = None;
     }
 }

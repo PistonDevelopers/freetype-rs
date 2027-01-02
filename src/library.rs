@@ -5,6 +5,13 @@ use std::borrow::Borrow;
 use std::ffi::{CString, OsStr};
 use std::ptr::null_mut;
 use std::rc::Rc;
+use std::sync::{Mutex, MutexGuard};
+
+static LIBRARY_LOCK: Mutex<()> = Mutex::new(());
+
+pub(crate) fn library_lock() -> MutexGuard<'static, ()> {
+    LIBRARY_LOCK.lock().unwrap_or_else(|poison| poison.into_inner())
+}
 
 extern "C" fn alloc_library(_memory: ffi::FT_Memory, size: c_long) -> *mut c_void {
     unsafe { libc::malloc(size as size_t) }
@@ -75,6 +82,7 @@ impl Library {
             .and_then(|s| CString::new(s).ok())
             .ok_or(Error::InvalidPath)?;
         let err = unsafe {
+            let _guard = library_lock();
             ffi::FT_New_Face(
                 self.raw,
                 path.as_ptr() as *const _,
@@ -110,6 +118,7 @@ impl Library {
         let buffer = buffer.into();
 
         let err = unsafe {
+            let _guard = library_lock();
             ffi::FT_New_Memory_Face(
                 self.raw,
                 buffer.as_ptr(),
@@ -134,6 +143,7 @@ impl Library {
         let buf = buffer.borrow();
 
         let err = unsafe {
+            let _guard = library_lock();
             ffi::FT_New_Memory_Face(
                 self.raw,
                 buf.as_ptr(),
@@ -150,7 +160,10 @@ impl Library {
     }
 
     pub fn set_lcd_filter(&self, lcd_filter: LcdFilter) -> FtResult<()> {
-        let err = unsafe { ffi::FT_Library_SetLcdFilter(self.raw, lcd_filter as u32) };
+        let err = unsafe { 
+            let _guard = library_lock();
+            ffi::FT_Library_SetLcdFilter(self.raw, lcd_filter as u32)
+        };
         if err == ffi::FT_Err_Ok {
             Ok(())
         } else {
@@ -169,7 +182,10 @@ unsafe impl Sync for Library {}
 
 impl Drop for Library {
     fn drop(&mut self) {
-        let err = unsafe { ffi::FT_Done_Library(self.raw) };
+        let err = unsafe {
+            let _guard = library_lock();
+            ffi::FT_Done_Library(self.raw)
+        };
         if err != ffi::FT_Err_Ok {
             panic!("Failed to drop library")
         }
